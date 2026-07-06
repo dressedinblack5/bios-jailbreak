@@ -94,8 +94,8 @@ def createKeyUnblock(hwid, btick):
     p = s.post('http://172.16.0.2/tdserver/Device Admin/boot_tick.jsp', data=hwidBootick)
     r = s.post(urlKey,data=hwidBootick)
     if len(notExistRegex.findall(r.content)) > 0:
-	content = "No se encuentran registros para el ID de hardware {}".format(hwid)
-	output = htmlOutput.replace('REPLACE_CONTENT',content)
+    content = "No se encuentran registros para el ID de hardware {}".format(hwid)
+    output = htmlOutput.replace('REPLACE_CONTENT',content)
     else:
         output = r.content
 
@@ -152,8 +152,8 @@ def createKeyUnblock(hwid, btick):
     p = s.post('http://172.16.0.2/tdserver/Device Admin/boot_tick.jsp', data=hwidBootick)
     r = s.post(urlKey,data=hwidBootick)
     if len(notExistRegex.findall(r.content)) > 0:
-	content = "No se encuentran registros para el ID de hardware {}".format(hwid)
-	output = htmlOutput.replace('REPLACE_CONTENT',content)
+    content = "No se encuentran registros para el ID de hardware {}".format(hwid)
+    output = htmlOutput.replace('REPLACE_CONTENT',content)
     else:
         output = r.content
 
