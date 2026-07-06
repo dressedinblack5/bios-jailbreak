@@ -55,6 +55,9 @@ CGI web service that proxies student unlock requests to the school's Theft Deter
 - `desbloqueoNetbook.py` — tdserver proxy: POST to `login_deal.jsp` → `boot_tick.jsp` → `fetch_key_deal.jsp`
 - tdserver at `http://172.16.0.2/tdserver/` (internal school network)
 - Admin credentials in `configuration.py` (must configure before deploy)
+- **⚠️ Python 2 only** — uses `print` statement, not Python 3 compatible
+- **⚠️ Broken**: `checkMAC()` function is imported but never defined (crashes on submission)
+- **⚠️ No HTTPS**: credentials sent plaintext
 
 #### `fermuch-Admin-Igualdad` (PHP/CodeIgniter)
 Complete netbook inventory management for schools (CodeIgniter 1.x, SQLite3):
@@ -63,11 +66,14 @@ Complete netbook inventory management for schools (CodeIgniter 1.x, SQLite3):
 - Search by name/serial/CUIL, stats dashboard, admin user management
 - `system/sqlite/database.sqlite` with tables: `usuario`, `estado`, `estados`, `users`, `feedback`
 - Default login: root:toor (click Pi icon bottom-right)
+- **⚠️ SQL injection**: raw string interpolation in search function
 
 #### `Hackfun-Rosario-script-codigo-conectar-igualdad` (Node.js)
 Minimal CLI tool decoding lock-screen HWID/SN into tdserver-ready format:
 - Input: `ID=01-02-03-01 SN=01-0A-03-55-01-03-02` (from lock screen)
 - Output: `ID=01020301 SN=1A35132` (dashes removed, SN bytes have first char stripped)
+- **SN encoding**: Tagged-nibble — each byte's high nibble is a type tag (`0` = ASCII), low nibble is the payload. E.g. `0A-0B-0B-0C` → `ABBC`
+- **HWID encoding**: Raw hex (4 bytes) — same format across ALL Conectar Igualdad generations
 - Uses `npm prompt` package for interactive input
 
 ### Unlocking Landscape

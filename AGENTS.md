@@ -97,13 +97,16 @@ desbloqueoNetbook.py  # CGI web service: tdserver proxy (163 lines)
 ifdcvm.py             # CGI entry point: form handler (69 lines)
 configuration.py      # Admin credentials + tdserver URL (9 lines)
 ```
-- **Architecture**: Python CGI (Apache/CGI) that proxies unlock requests to the school's Theft Deterrent Server at `http://172.16.0.2/tdserver/`
+- **Architecture**: Python **2** CGI (Apache/CGI) that proxies unlock requests to the school's Theft Deterrent Server at `http://172.16.0.2/tdserver/` — will NOT run on Python 3 (uses `print` statement, `raw_input` references)
 - **Flow**: `ifdcvm.py` (CGI form) → `createKeyUnblock()` → POST login to `login_deal.jsp` → POST HWID+BootTick to `boot_tick.jsp` → GET unlock key from `fetch_key_deal.jsp` → saves to `/var/www/ddata/codigo<HWID>.html`
 - **tdserver endpoints**: `login_deal.jsp` (admin auth), `Device Admin/boot_tick.jsp` (submit HWID+boot tick), `Device Admin/fetch_key_deal.jsp` (return unlock key)
-- **Bug**: `createKeyUnblock` is defined twice (lines 82 and 140) — second overwrites first. Imports `checkMAC` that doesn't exist
+- **CRITICAL BUG**: Imports `checkMAC(hwid)` from `desbloqueoNetbook`, but that function is **never defined** — `ImportError` on every submission. Also `createKeyUnblock` is defined twice (lines 82 and 140) — second overwrites first (dead code)
 - **Dependencies**: `requests` (not stdlib — only ext dep), `cgi`, `re`, `string`
 - **Credential**: Admin user/pass in `configuration.py` (currently blank — must configure before use)
-- **Code quality**: Hardcoded HTML/CSS inline, raw `string.format()` injection, duplicate function definitions, commented-out old code
+- **Session**: Uses `requests.Session()` — cookie jar persists JSESSIONID across the 3 POSTs
+- **No HTTPS**: Credentials and unlock codes sent in plaintext
+- **Code quality**: Hardcoded HTML/CSS inline, raw `string.format()` injection, duplicate function definitions, commented-out old code, external image dependency to defunct `sytes.net` dynamic DNS. No input validation on HWID/bootTick.
+- **Unfinished**: TODO in `configuration.py` — tdserver IP should be configurable, currently hardcoded to `172.16.0.2`
 
 ### fermuch-Admin-Igualdad — Deep Analysis
 - **Architecture**: PHP 5 + CodeIgniter 1.x MVC framework, SQLite3 backend
@@ -117,14 +120,18 @@ configuration.py      # Admin credentials + tdserver URL (9 lines)
 
 ### Hackfun-Rosario-script-codigo-conectar-igualdad — Deep Analysis
 ```javascript
-// index.js — 20 lines, 2 deps
+// index.js — 20 lines, 2 deps (prompt@^1.3.0)
 var IDParseado = ID.split("-").join("");       // "01-02-03-01" → "01020301"
 var codigoParseado = SN.split("-")              // "01-0A-03-55..." → ["01","0A","03",...]
   .map(e=>e.slice(1)).join("");                 // → ["1","A","3",...] → "1A35132"
 ```
-- **HWID format**: 12-char hex with dashes (`01-02-03-04`) → normalized to 8-char hex (`01020304`). This is the Hardware ID (CUH) shown on netbook lock screen
-- **SN encoding**: The serial number's hex bytes have their **first character stripped per byte** — `01-0A-03-55` → `1A355`. This is a simplified encoding, NOT the raw serial. Purpose: short alphanumeric code for human entry
-- **Dependencies**: `prompt` (npm package for CLI input)
+- **HWID format**: 4 hex bytes, dash-separated (`01-02-03-04`) → normalized to 8-char hex (`01020304`). Raw hex — no encoding. The 4 bytes likely encode: OEM/manufacturer (byte 0), model/chassis (byte 1), hardware rev/generation (byte 2), region/batch (byte 3). Same format across ALL Conectar Igualdad generations.
+- **SN encoding — tagged-nibble**: Each SN hex byte (`01`, `0A`, `03`) has its **first character stripped** — `01-0A-03-55` → `1A355`. This is NOT truncation — it's **decoding a tagged-nibble encoding** where:
+  - High nibble (first hex char) = **type tag** or field selector (e.g., `0` = literal ASCII char, `1` = BCD digit)
+  - Low nibble (second hex char) = **payload** (the actual character)
+  - Purpose: Compact way to pack mixed-type fields (ASCII, BCD, hex codes) into fixed-width serial without delimiters
+- **Example**: `0A-0B-0B-0C` → `ABBC` (each `0x` prefix tag is stripped, low nibble becomes the ASCII char)
+- **Dependencies**: `prompt` (npm, CLI input)
 - **Use case**: Quick CLI tool to decode lock-screen codes into the format needed for tdserver unlock
 
 ## UNLOCKING LANDSCAPE
