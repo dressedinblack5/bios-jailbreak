@@ -1,43 +1,42 @@
-# pack-binarios-tools
+# bios-jailbreak
 
-Tools y análisis para los binarios de firmware de netbooks del programa Conectar Igualdad (G1-G16).
+Tools and analysis for Conectar Igualdad netbook firmware binaries (G1–G16). Focus: UEFI BIOS unlocking via IFR opcode patching (SUPPRESS_IF/DISABLE_IF → NOP) and NVAR modification on Intel Apollo Lake platforms (SF20GM6, MF50GM).
 
-## Estructura
+## Structure
 
 ```
-pack-binarios-tools/
-├── scripts/
-│   ├── patch_g14_setup.py         # Parchea IFR SUPPRESS_IF/DISABLE_IF para menús ocultos (G14 SF20GM6)
-│   └── patch_rsrc_ifr.py          # Versión anterior del patcher IFR
-├── logos/
-│   └── g14_logo_new.bmp           # Logo de boot custom 326x203 24bpp generado
-├── firmware/
-│   └── G1_EXO352_UNLOCKED_ATTEMPT.bin  # G1 EXO 352 con TPM-check NOPeado
-├── audits/
-│   └── AUDITORIA_G14.md           # Auditoría completa del G14 SF20GM6 UNLOCK.bin
-└── uefi_extract/
-    └── g14/                        # Extracción completa del DXE FV con uefi_firmware
+bios-jailbreak/
+├── scripts/              # Core patching tools (3 Python scripts)
+│   ├── patch_g14_setup.py      # Primary IFR patcher for G14 Setup DXE
+│   ├── patch_rsrc_ifr.py       # Generic .rsrc IFR scanner/patcher
+│   └── assemble_patched_firmware.py  # Nested FV decompress/replace/recompress
+├── firmware/             # Binary firmware images (G1 EXO352 unlocked attempt)
+├── logos/                # Custom boot logo (326x203 24bpp BMP)
+├── audits/               # Firmware analysis docs (G14_AUDIT.md)
+└── uefi_extract/         # UEFITool/uefi-firmware extraction output (1700+ files)
 ```
 
 ## Scripts
 
-### patch_g14_setup.py
-Parchea el módulo **Setup** DXE del G14 SF20GM6: reemplaza opcodes `SUPPRESS_IF` (0x1E) y `DISABLE_IF` (0x1F) del HII IFR por NOPs (0x01), revelando opciones ocultas en el BIOS setup.
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `patch_g14_setup.py` | NOPs IFR in G14 Setup DXE `.rsrc` (hardcoded paths) | Edit `SETUP_PE`, then `python3 patch_g14_setup.py` |
+| `patch_rsrc_ifr.py` | Scans any PE32 `.rsrc` for IFR opcodes | `python3 patch_rsrc_ifr.py <section1.pe> [--output patched.pe] [--list-only]` |
+| `assemble_patched_firmware.py` | Replaces PE32 in compressed nested FV | Edit paths/offsets, then `python3 assemble_patched_firmware.py` |
 
-**Uso**: modificar la ruta al `section1.pe` dentro del script y ejecutar:
-```bash
-python3 patch_g14_setup.py
-```
-Genera `section1.patched.pe`. Para ensamblar el binario final se necesita re-empaquetar el FV con UEFITool/UTK.
+## Conventions
 
-## Firmwares
+- **Python 3.10+**, stdlib only (`struct`, `lzma`, `sys`, `os`)
+- **No packaging**: scripts are standalone, not importable modules
+- **Hardcoded paths**: User must edit constants before running
+- **Binary-first**: Work on raw bytes (`bytearray`, `memoryview`)
+- **FFS/UEFI offsets**: Fixed per firmware version — documented in script constants
 
-| Archivo | Generación | Método | Estado |
-|---------|-----------|--------|--------|
-| G1_EXO352_UNLOCKED_ATTEMPT.bin | G1 (EXO 352) | 6 JCC→NOP en BCPTCG | No verificado |
+## Notes
 
-## Notas
-
-- Los firmwares originales en `Pack_Binarios_G1_G16/` **no se modifican**
-- `uefi_extract/` contiene 1766 archivos extraídos del DXE FV (176 DXE drivers, ~63MB)
-- Extracción hecha con `uefi_firmware` v1.16
+- G14 SF20GM6: Intel PTT fTPM (no discrete TPM) → hardware bypass (R112) does NOT apply
+- IFWI is non-standard: no FV headers, bare PE32 modules at 0x1000+
+- SecureBoot default: OFF (`00 00 01` at NVAR offset)
+- 7 Setup NVAR backups — 2 are runtime-modified (different attrs)
+- UEFITool/UTK required for full FV repackaging; scripts handle nested FV only
+- No tests, no CI/CD — validation is manual (inspect output, flash to hardware)
