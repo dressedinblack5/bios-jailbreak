@@ -17,7 +17,11 @@ bios-jailbreak/
 ├── firmware/             # Binary firmware images (G1 EXO352 unlocked attempt)
 ├── logos/                # Custom boot logo (326x203 24bpp BMP)
 ├── audits/               # Firmware analysis docs (G14_AUDIT.md)
-└── uefi_extract/         # UEFITool/uefi-firmware extraction output (1700+ files, binary artifacts)
+├── uefi_extract/         # UEFITool/uefi-firmware extraction output (1700+ files, binary artifacts)
+└── external/             # Related Conectar Igualdad ecosystem repos
+    ├── 3ll34ndr0-desbloqueoNetbooks/    # Theft Deterrent unlock web service
+    ├── fermuch-Admin-Igualdad/          # Netbook admin panel (PHP/CodeIgniter)
+    └── Hackfun-Rosario-script-codigo-conectar-igualdad/  # HWID/SN parser (Node.js)
 ```
 
 ## WHERE TO LOOK
@@ -79,3 +83,98 @@ python3 scripts/assemble_patched_firmware.py
 - SecureBoot default: OFF (`00 00 01` at NVAR offset)
 - 7 Setup NVAR backups — 2 are runtime-modified (different attrs)
 - UEFITool/UTK required for full FV repackaging; scripts handle nested FV only
+
+## EXTERNAL ECOSYSTEM
+| Repo | Path | Language | Purpose |
+|------|------|----------|---------|
+| `3ll34ndr0-desbloqueoNetbooks` | `external/3ll34ndr0-desbloqueoNetbooks/` | Python/CGI | Theft Deterrent unlock web service — proxies to tdserver for unlock codes |
+| `fermuch-Admin-Igualdad` | `external/fermuch-Admin-Igualdad/` | PHP/CodeIgniter | Netbook admin panel — inventory/SQLite/unlock tracking |
+| `Hackfun-Rosario-script-codigo-conectar-igualdad` | `external/Hackfun-Rosario-script-codigo-conectar-igualdad/` | Node.js | HWID/SN parser — normalizes hardware ID and serial number formats |
+
+### 3ll34ndr0-desbloqueoNetbooks — Deep Analysis
+```
+desbloqueoNetbook.py  # CGI web service: tdserver proxy (163 lines)
+ifdcvm.py             # CGI entry point: form handler (69 lines)
+configuration.py      # Admin credentials + tdserver URL (9 lines)
+```
+- **Architecture**: Python CGI (Apache/CGI) that proxies unlock requests to the school's Theft Deterrent Server at `http://172.16.0.2/tdserver/`
+- **Flow**: `ifdcvm.py` (CGI form) → `createKeyUnblock()` → POST login to `login_deal.jsp` → POST HWID+BootTick to `boot_tick.jsp` → GET unlock key from `fetch_key_deal.jsp` → saves to `/var/www/ddata/codigo<HWID>.html`
+- **tdserver endpoints**: `login_deal.jsp` (admin auth), `Device Admin/boot_tick.jsp` (submit HWID+boot tick), `Device Admin/fetch_key_deal.jsp` (return unlock key)
+- **Bug**: `createKeyUnblock` is defined twice (lines 82 and 140) — second overwrites first. Imports `checkMAC` that doesn't exist
+- **Dependencies**: `requests` (not stdlib — only ext dep), `cgi`, `re`, `string`
+- **Credential**: Admin user/pass in `configuration.py` (currently blank — must configure before use)
+- **Code quality**: Hardcoded HTML/CSS inline, raw `string.format()` injection, duplicate function definitions, commented-out old code
+
+### fermuch-Admin-Igualdad — Deep Analysis
+- **Architecture**: PHP 5 + CodeIgniter 1.x MVC framework, SQLite3 backend
+- **Database**: SQLite3 at `system/sqlite/database.sqlite`
+  - Tables: `usuario` (id, nombre, apellido, cuil, serie), `estado` (id, alumno, fecha, motivo, nota, estado → FK to estados), `estados` (id, nombre — 5 states), `users` (admin accounts), `feedback`
+  - Netbook states: 1=ingresada (received), 2=revision (under repair), 3=st (s.t.?), 4=lista (ready), 5=retirada (collected)
+- **Features**: CRUD student records, netbook tracking by serial number (`serie` field), state transitions with timestamps, search (by name/serial/CUIL), stats dashboard, admin user management, feedback page
+- **Domain encoding**: Captures the physical lifecycle of netbooks in a school — tracks which student has which netbook (by serial), unlock/repair status, parent contact (CUIL)
+- **Known issues**: SQL injection in search (raw string interpolation), `export()` function is a stub, deprecated `search_admin()`, TODO for ExtJS grid rewrite
+- **Login**: Default root:toor, click Pi icon (bottom-right corner) to access
+
+### Hackfun-Rosario-script-codigo-conectar-igualdad — Deep Analysis
+```javascript
+// index.js — 20 lines, 2 deps
+var IDParseado = ID.split("-").join("");       // "01-02-03-01" → "01020301"
+var codigoParseado = SN.split("-")              // "01-0A-03-55..." → ["01","0A","03",...]
+  .map(e=>e.slice(1)).join("");                 // → ["1","A","3",...] → "1A35132"
+```
+- **HWID format**: 12-char hex with dashes (`01-02-03-04`) → normalized to 8-char hex (`01020304`). This is the Hardware ID (CUH) shown on netbook lock screen
+- **SN encoding**: The serial number's hex bytes have their **first character stripped per byte** — `01-0A-03-55` → `1A355`. This is a simplified encoding, NOT the raw serial. Purpose: short alphanumeric code for human entry
+- **Dependencies**: `prompt` (npm package for CLI input)
+- **Use case**: Quick CLI tool to decode lock-screen codes into the format needed for tdserver unlock
+
+## UNLOCKING LANDSCAPE
+
+Conectar Igualdad netbooks have **multiple independent lock layers**. bios-jailbreak targets ONE of them (BIOS Setup restrictions). Below is the complete ecosystem:
+
+### Lock Type 1: Theft Deterrent (tdserver)
+- **What it does**: Pre-boot black screen with white text — "This computer is protected by Intel Theft Deterrent. Contact your school administrator for an unlock code."
+- **Unlock methods**:
+  - **Online code**: School admin generates unlock code via tdserver web UI (needs HWID + Boot Tick) → user enters 16-char code on lock screen
+  - **tcopp.bin USB**: Admin exports temporary unlock file from tdserver → user copies to USB → inserts while locked → presses CTRL+INS → 8-10 boot temporary unlock
+  - **CH341A SPI programmer**: Flash a pre-patched or generic BIOS directly via SOIC8 clip (bypasses both locks)
+  - **TPM removal**: Desolder Nuvoton TPM chip or bridge specific pins (G2/G3/Sarmiento BA E11IS2 board)
+  - **R112 resistor bypass**: Bridge resistor R112 on some models (bypasses boot lock entirely)
+- **tdserver URLs**: `citd.dgp.educ.ar` (old), `tds.educacion.gob.ar` (new, 2023+), `jacaranda.ceibal.edu.uy` (Uruguay Ceibal)
+- **Registration flow**: `.../student/activation.jsp?HWID=<ID>` → `.../student/student_login.jsp?hwid=<HWID>`
+
+### Lock Type 2: BIOS Setup Restrictions (OUR TARGET)
+- **What it does**: BIOS menu items hidden/disabled — SecureBoot toggle, boot device priority, BIOS password, TPM settings grayed out
+- **Method**: IFR opcode patching — NOP out SUPPRESS_IF (0x1E) / DISABLE_IF (0x1F) conditional opcodes in Setup DXE `.rsrc` HII packages
+- **Requires**: Physical access to firmware (SPI flash read/write or software dump)
+
+### Related Projects (not cloned)
+| Repo | Description |
+|------|-------------|
+| `frenchiveruti/desbloqueonetbook` | HTML/CSS static web UI for tdserver (no backend — static form for HWID entry) |
+| `Jotalea/TheftDeterrent` | Download links for all Intel Theft Deterrent components + Huayra GNU/Linux .deb packages (Agent, Guardian, Daemon, Client lib, Server) |
+| `Njmcq/Intel-Classmate-Boot-Lock` | Documentation of tdserver architecture for Australian classmate netbooks (same Intel Learning Series stack) |
+| `tdops-unlocker` (desbloqueo.sarmientoba.net) | Online unlock code generator v3.0.4 by EXO — web-based tdserver unlock code calculator |
+
+### Theft Deterrent Component Stack
+| Component | Role |
+|-----------|------|
+| **Agent** | Client software on netbook — manages lock state, displays lock screen |
+| **Guardian** | Windows service — ensures theft protection is always active |
+| **Daemon** | Linux equivalent — runs on Huayra/Ubuntu installations |
+| **Client** (library) | API library for communicating with tdserver |
+| **Server** (tdserver) | School server — manages HWID database, generates unlock keys |
+
+### How Unlock Codes Work
+1. Netbook boots → Agent checks lock status with tdserver
+2. If locked: displays HWID (12-char hex) + Boot Tick (single digit/letter, changes on each boot)
+3. User reads HWID + Boot Tick from screen
+4. Admin enters HWID + Boot Tick into tdserver → returns 16-char unlock code
+5. User enters code on lock screen → temporary unlock (1 boot) or permanent unlock
+6. **tcopp.bin**: Admin exports temporary unlock file → USB → netbook reads it at boot → 8-10 boots
+
+### Complementary Relationship
+- **bios-jailbreak**: Removes BIOS Setup restrictions (disables BIOS menu hiding)
+- **tdserver unlock**: Removes Theft Deterrent boot lock (pre-boot black screen)
+- **Both are needed** for a fully unlocked device
+- Our IFR patching approach is lower-level (direct firmware manipulation) and works without network access to tdserver
+  

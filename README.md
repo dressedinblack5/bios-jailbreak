@@ -13,7 +13,11 @@ bios-jailbreak/
 ├── firmware/             # Binary firmware images (G1 EXO352 unlocked attempt)
 ├── logos/                # Custom boot logo (326x203 24bpp BMP)
 ├── audits/               # Firmware analysis docs (G14_AUDIT.md)
-└── uefi_extract/         # UEFITool/uefi-firmware extraction output (1700+ files)
+├── uefi_extract/         # UEFITool/uefi-firmware extraction output (1700+ files)
+└── external/             # Related Conectar Igualdad ecosystem repos
+    ├── 3ll34ndr0-desbloqueoNetbooks/    # Theft Deterrent unlock web service (Python/CGI)
+    ├── fermuch-Admin-Igualdad/          # Netbook admin panel (PHP/CodeIgniter)
+    └── Hackfun-Rosario-script-codigo-conectar-igualdad/  # HWID/SN parser (Node.js)
 ```
 
 ## Scripts
@@ -40,3 +44,59 @@ bios-jailbreak/
 - 7 Setup NVAR backups — 2 are runtime-modified (different attrs)
 - UEFITool/UTK required for full FV repackaging; scripts handle nested FV only
 - No tests, no CI/CD — validation is manual (inspect output, flash to hardware)
+
+## External Ecosystem
+
+### Cloned Repos
+
+#### `3ll34ndr0-desbloqueoNetbooks` (Python/CGI)
+CGI web service that proxies student unlock requests to the school's Theft Deterrent Server:
+- `ifdcvm.py` — CGI entry point: form → submit HWID+BootTick → return unlock code
+- `desbloqueoNetbook.py` — tdserver proxy: POST to `login_deal.jsp` → `boot_tick.jsp` → `fetch_key_deal.jsp`
+- tdserver at `http://172.16.0.2/tdserver/` (internal school network)
+- Admin credentials in `configuration.py` (must configure before deploy)
+
+#### `fermuch-Admin-Igualdad` (PHP/CodeIgniter)
+Complete netbook inventory management for schools (CodeIgniter 1.x, SQLite3):
+- Tracks netbook lifecycle: `ingresada → revision → st → lista → retirada`
+- Student records: name, surname, CUIL (ID), netbook serial number
+- Search by name/serial/CUIL, stats dashboard, admin user management
+- `system/sqlite/database.sqlite` with tables: `usuario`, `estado`, `estados`, `users`, `feedback`
+- Default login: root:toor (click Pi icon bottom-right)
+
+#### `Hackfun-Rosario-script-codigo-conectar-igualdad` (Node.js)
+Minimal CLI tool decoding lock-screen HWID/SN into tdserver-ready format:
+- Input: `ID=01-02-03-01 SN=01-0A-03-55-01-03-02` (from lock screen)
+- Output: `ID=01020301 SN=1A35132` (dashes removed, SN bytes have first char stripped)
+- Uses `npm prompt` package for interactive input
+
+### Unlocking Landscape
+
+Conectar Igualdad netbooks have **two independent lock layers**:
+
+| Lock Type | What It Blocks | Our Solution |
+|-----------|---------------|--------------|
+| **Theft Deterrent** (tdserver) | Pre-boot black screen — "Contact school admin for unlock code" | External: CH341A SPI flash / tdserver online unlock |
+| **BIOS Setup Restrictions** | Hidden/disabled BIOS menu items (SecureBoot, boot order, TPM) | **bios-jailbreak**: IFR opcode patching |
+
+#### Theft Deterrent Unlock Methods
+- **Online code**: HWID (12-char) + Boot Tick → tdserver → 16-char unlock code
+- **tcopp.bin USB**: Admin exports temp unlock → USB → CTRL+INS → 8-10 boots
+- **CH341A SPI programmer**: Flash pre-patched BIOS via SOIC8 clip (bypasses both locks)
+- **TPM removal**: Desolder Nuvoton TPM or bridge pins (G2/G3/Sarmiento BA E11IS2)
+- **R112 resistor bypass**: Bridge resistor on some models
+
+#### tdserver Architecture
+- **Server URLs**: `citd.dgp.educ.ar` (old) / `tds.educacion.gob.ar` (new) / `jacaranda.ceibal.edu.uy` (Uruguay)
+- **Stack**: Agent (netbook) → Guardian (Windows) / Daemon (Linux) ↔ Client library ↔ Server (school)
+- **Registration**: `.../student/activation.jsp?HWID=<ID>` → `student_login.jsp?hwid=<HWID>`
+
+#### Related Projects
+| Repo | Description |
+|------|-------------|
+| `frenchiveruti/desbloqueonetbook` | HTML/CSS static web UI for tdserver |
+| `Jotalea/TheftDeterrent` | All Theft Deterrent components + Huayra .deb packages |
+| `Njmcq/Intel-Classmate-Boot-Lock` | tdserver architecture docs (Australian classmate netbooks) |
+| `tdops-unlocker v3.0.4` | Online unlock code generator by EXO (desbloqueo.sarmientoba.net) |
+
+> **Note**: bios-jailbreak's IFR patching and tdserver unlock are **complementary**. Our approach is lower-level (direct firmware manipulation) and works without network access. For a fully unlocked device you may need both.
