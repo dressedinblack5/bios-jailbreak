@@ -136,40 +136,78 @@ var codigoParseado = SN.split("-")              // "01-0A-03-55..." → ["01","0
 
 ## UNLOCKING LANDSCAPE
 
-Conectar Igualdad netbooks have **multiple independent lock layers**. bios-jailbreak targets ONE of them (BIOS Setup restrictions). Below is the complete ecosystem:
+Conectar Igualdad netbooks have **three independent lock layers**. bios-jailbreak targets ONE of them (BIOS Setup restrictions). Below is the complete ecosystem:
 
-### Lock Type 1: Theft Deterrent (tdserver)
-- **What it does**: Pre-boot black screen with white text — "This computer is protected by Intel Theft Deterrent. Contact your school administrator for an unlock code."
-- **Unlock methods**:
-  - **Online code**: School admin generates unlock code via tdserver web UI (needs HWID + Boot Tick) → user enters 16-char code on lock screen
-  - **tcopp.bin USB**: Admin exports temporary unlock file from tdserver → user copies to USB → inserts while locked → presses CTRL+INS → 8-10 boot temporary unlock
-  - **CH341A SPI programmer**: Flash a pre-patched or generic BIOS directly via SOIC8 clip (bypasses both locks)
-  - **TPM removal**: Desolder Nuvoton TPM chip or bridge specific pins (G2/G3/Sarmiento BA E11IS2 board)
-  - **R112 resistor bypass**: Bridge resistor R112 on some models (bypasses boot lock entirely)
-- **tdserver URLs**: `citd.dgp.educ.ar` (old), `tds.educacion.gob.ar` (new, 2023+), `jacaranda.ceibal.edu.uy` (Uruguay Ceibal)
+### The Three Lock Layers
+
+| Layer | Lock Type | What It Blocks | Severity | Our Solution |
+|-------|-----------|---------------|----------|--------------|
+| **1** | Theft Deterrent (TPM) | Pre-boot black screen — "Contact school admin for unlock code" | Boot-preventing | External (CH341A / tdserver / HW bypass) |
+| **2** | BIOS admin password | SPI NVRAM `AMITSESetup` var — blocks BIOS entry entirely | BIOS-access | SPI flash clear or `amisetup.txt` backdoor |
+| **3** | Setup IFR restrictions (OUR TARGET) | Hidden/disabled BIOS menu items — SecureBoot, boot order, TPM grayed | Feature-restricting | **bios-jailbreak**: IFR opcode patching |
+
+All three can coexist on the same device. Layer 1 blocks boot before anything else. Layer 2 blocks entering BIOS setup. Layer 3 controls what you see once inside.
+
+### Generation-Specific Hardware Matrix
+
+| Gen | Codename | CPU/SoC | Chips | TPM | SPI Flash | Notes |
+|-----|----------|---------|-------|-----|-----------|-------|
+| G1/G2 | — | Intel Atom N455/N475 | ICH7-M | Nuvoton NPCE285P (LPC) | MX25L3205D (4MB) | TPM pin short works (pins 6-10 on KG3/KG4) |
+| G3 | Sarmiento BA | Intel Atom N455/N475 | ICH7-M | Nuvoton | MX25L3205D (4MB) | TPM removal common; E11IS2 board |
+| G4 | Teclast X98 Air 3G | Intel Atom Z3735F | Bay Trail | Nuvoton | 25Q32 (4MB) | Tablet form factor |
+| G5 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | Winbond 25Q64FVSQ (8MB) | |
+| G6/Mag | Maggiolly | Intel Celeron N2807 | Bay Trail | Nuvoton | MX25L6406E (8MB) | |
+| G7 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | MX25L6406E (8MB) | |
+| G8 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | W25Q64 (8MB) | |
+| G9 | SF20BA | Intel Celeron N2807 | Bay Trail | Nuvoton | MX25L6406E (8MB) | |
+| G10 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | W25Q64 (8MB) | |
+| G11 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | W25Q64 (8MB) | |
+| G12 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | W25Q64 (8MB) | |
+| G13 | — | Intel Celeron N2807 | Bay Trail | Nuvoton | W25Q64 (8MB) | |
+| G14 | SF20GM6 | Intel Apollo Lake (N3350?) | — | Intel PTT fTPM (no discrete) | W25Q128 (or similar) | **bios-jailbreak's target** |
+| G15 | MF50GM | Intel Gemini Lake (N4000/N4100?) | — | Intel PTT fTPM (no discrete) | — | Non-standard IFWI like G14 |
+
+**Key insight**: G14+ use Intel PTT firmware TPM (no discrete Nuvoton chip). This means hardware bypasses (TPM pin short, TPM removal, R112 resistor) do NOT apply to G14/G15. Software methods (CH341A SPI flash, IFR patching) are the only option for newer generations.
+
+### The 8 Unlocking Techniques (A–H)
+
+| Method | Target Layer | Skill | Cost | Permanence | Works on |
+|--------|-------------|-------|------|------------|----------|
+| **A. Official tdserver unlock** | Layer 1 | Low (read code) | Free | Permanent | All (if admin cooperates) |
+| **B. tcopp.bin offline cert** | Layer 1 | Low (copy file) | Free | Temporary (8-10 boots) | All (if admin exports) |
+| **C. CTRL+INSERT+F11 date trick** | Layer 1 | Very low | Free | Temporary (1 boot) | Pre-2015 TDA versions |
+| **D. TPM pin short / hardware bypass** | Layer 1 | Medium (soldering) | ~$0 | Permanent | G1–G9 with discrete Nuvoton TPM |
+| **E. SPI flash — AMITSESetup patch** | Layer 2+3 | High (CH341A) | ~$5 | Permanent | All with SPI flash access |
+| **F. Full BIOS reflash** | Layer 1+2+3 | High (CH341A + patched BIOS) | ~$5 | Permanent | All (most thorough) |
+| **G. Huayra/Linux recovery** | Layer 2 | Medium (grub params) | Free | Temporary | Dual-boot systems |
+| **H. TDA service removal** | Layer 1 | Low (terminal) | Free | Permanent | Active TDA installations |
+
+#### Technique Details
+
+**A — Official tdserver unlock**: School admin enters HWID + Boot Tick into tdserver → returns 16-char key → user types on lock screen. Needs admin cooperation. Same tdserver architecture across Argentina and Uruguay.
+
+**B — tcopp.bin offline certificate**: Admin exports from tdserver as `.bin` file → user copies to USB → inserts USB while on lock screen → presses CTRL+INS → temporary unlock for 8-10 boots. No need to type codes. Cert is HWID-tied.
+
+**C — CTRL+INSERT+F11 date trick**: On older TDA versions (pre-2015), set system date back before a certain threshold via recovery console/grub, then press CTRL+INSERT+F11 (or CTRL+INSERT alone depending on version) to bypass. Unreliable on newer firmware.
+
+**D — TPM pin short / hardware bypass**: For discrete Nuvoton NPCE285P TPM (G1–G9, Sarmiento BA):
+- **Nuvoton pin short**: Short specific pins (e.g., pins 6–10 on KG3/KG4 boards) to disable TPM communication — boot lock fails open
+- **R112 resistor bypass**: Bridge resistor R112 (where present) to bypass boot lock entirely
+- **TPM desolder**: Physically remove Nuvoton chip — boot lock fails open
+- **Reference**: `numbpill3d/spi_flash_auto_unlocker` repo details TPM pinouts
+
+**E — SPI flash AMITSESetup patch**: Read SPI flash via CH341A → locate `AMITSESetup` NVRAM variable → clear or patch the BIOS admin password bytes → reflash. This unlocks Layer 2 (BIOS entry). Can be combined with Layer 3 patching.
+
+**F — Full BIOS reflash**: Read SPI flash via CH341A → apply IFR patches (our tools) + clear AMITSESetup → flash a pre-patched BIOS image. Most thorough — bypasses all 3 layers in one operation.
+
+**G — Huayra/Linux recovery**: On dual-boot netbooks, add `single` or `init=/bin/bash` to grub kernel params → boot into recovery shell → remove or stop TDA services. Only works if TDA services are running in the installed OS, not the firmware-based lock.
+
+**H — TDA service removal**: If the OS is accessible (netbook boots but TDA blocks after login): stop/disable TDA services (`systemctl disable tda` or equivalent), uninstall the Agent package.
+
+### tdserver Architecture
+- **Server URLs**: `citd.dgp.educ.ar` (old), `tds.educacion.gob.ar` (new, 2023+), `jacaranda.ceibal.edu.uy` (Uruguay Ceibal)
 - **Registration flow**: `.../student/activation.jsp?HWID=<ID>` → `.../student/student_login.jsp?hwid=<HWID>`
-
-### Lock Type 2: BIOS Setup Restrictions (OUR TARGET)
-- **What it does**: BIOS menu items hidden/disabled — SecureBoot toggle, boot device priority, BIOS password, TPM settings grayed out
-- **Method**: IFR opcode patching — NOP out SUPPRESS_IF (0x1E) / DISABLE_IF (0x1F) conditional opcodes in Setup DXE `.rsrc` HII packages
-- **Requires**: Physical access to firmware (SPI flash read/write or software dump)
-
-### Related Projects (not cloned)
-| Repo | Description |
-|------|-------------|
-| `frenchiveruti/desbloqueonetbook` | HTML/CSS static web UI for tdserver (no backend — static form for HWID entry) |
-| `Jotalea/TheftDeterrent` | Download links for all Intel Theft Deterrent components + Huayra GNU/Linux .deb packages (Agent, Guardian, Daemon, Client lib, Server) |
-| `Njmcq/Intel-Classmate-Boot-Lock` | Documentation of tdserver architecture for Australian classmate netbooks (same Intel Learning Series stack) |
-| `tdops-unlocker` (desbloqueo.sarmientoba.net) | Online unlock code generator v3.0.4 by EXO — web-based tdserver unlock code calculator |
-
-### Theft Deterrent Component Stack
-| Component | Role |
-|-----------|------|
-| **Agent** | Client software on netbook — manages lock state, displays lock screen |
-| **Guardian** | Windows service — ensures theft protection is always active |
-| **Daemon** | Linux equivalent — runs on Huayra/Ubuntu installations |
-| **Client** (library) | API library for communicating with tdserver |
-| **Server** (tdserver) | School server — manages HWID database, generates unlock keys |
+- **Theft Deterrent stack**: Agent (netbook) → Guardian (Windows) / Daemon (Linux) ↔ Client library ↔ Server (school)
 
 ### How Unlock Codes Work
 1. Netbook boots → Agent checks lock status with tdserver
@@ -180,8 +218,18 @@ Conectar Igualdad netbooks have **multiple independent lock layers**. bios-jailb
 6. **tcopp.bin**: Admin exports temporary unlock file → USB → netbook reads it at boot → 8-10 boots
 
 ### Complementary Relationship
-- **bios-jailbreak**: Removes BIOS Setup restrictions (disables BIOS menu hiding)
-- **tdserver unlock**: Removes Theft Deterrent boot lock (pre-boot black screen)
-- **Both are needed** for a fully unlocked device
-- Our IFR patching approach is lower-level (direct firmware manipulation) and works without network access to tdserver
+- **bios-jailbreak** (technique F): Removes Layers 2+3 via direct firmware manipulation — works without network access to tdserver
+- **tdserver unlock** (technique A/B): Removes Layer 1 only — requires admin cooperation + LAN access
+- **CH341A SPI flash** (technique E/F): Can clear all 3 layers by flashing a fully patched BIOS
+- **Hardware bypass** (technique D): Removes Layer 1 via TPM manipulation — works on G1–G9 with discrete Nuvoton TPM only
+- **For a fully unlocked device**: You may need techniques from multiple categories
+
+### Related Projects (not cloned)
+| Repo | Description |
+|------|-------------|
+| `frenchiveruti/desbloqueonetbook` | HTML/CSS static web UI for tdserver — no backend, just HWID entry form |
+| `Jotalea/TheftDeterrent` | Download links for all Intel Theft Deterrent components + Huayra .deb packages |
+| `Njmcq/Intel-Classmate-Boot-Lock` | tdserver architecture docs for Australian classmate netbooks (same Intel Learning Series stack) |
+| `tdops-unlocker` (desbloqueo.sarmientoba.net) | Online unlock code generator v3.0.4 by EXO — web-based tdserver unlock calculator |
+| `numbpill3d/spi_flash_auto_unlocker` | CH341A SPI flash automation + TPM pinout references for G1–G9 |
   
