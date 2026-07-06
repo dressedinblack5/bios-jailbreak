@@ -159,5 +159,4 @@ def createKeyUnblock(hwid, btick):
 
     with open('/var/www/ddata/codigo{}.html'.format(hwid),'w') as f:
         f.write(output)
-
-    return output
+            return output

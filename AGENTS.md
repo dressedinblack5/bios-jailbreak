@@ -19,9 +19,13 @@ bios-jailbreak/
 ├── audits/               # Firmware analysis docs (G14_AUDIT.md)
 ├── uefi_extract/         # UEFITool/uefi-firmware extraction output (1700+ files, binary artifacts)
 └── external/             # Related Conectar Igualdad ecosystem repos
-    ├── 3ll34ndr0-desbloqueoNetbooks/    # Theft Deterrent unlock web service
-    ├── fermuch-Admin-Igualdad/          # Netbook admin panel (PHP/CodeIgniter)
-    └── Hackfun-Rosario-script-codigo-conectar-igualdad/  # HWID/SN parser (Node.js)
+    ├── 3ll34ndr0-desbloqueoNetbooks/          # Theft Deterrent unlock web service (Python/CGI)
+    ├── fermuch-Admin-Igualdad/                # Netbook admin panel (PHP/CodeIgniter)
+    ├── Hackfun-Rosario-script-codigo-conectar-igualdad/ # HWID/SN parser (Node.js)
+    ├── frenchiveruti-desbloqueonetbook/       # tdserver unlock form (static HTML/CSS)
+    ├── Jotalea-TheftDeterrent/               # Theft Deterrent component installers
+    ├── Njmcq-Intel-Classmate-Boot-Lock/       # tdserver architecture docs (Australia)
+    └── numbpill3d-spi_flash_auto_unlocker/    # SPI flash automation + TPM pinout refs
 ```
 
 ## WHERE TO LOOK
@@ -90,6 +94,10 @@ python3 scripts/assemble_patched_firmware.py
 | `3ll34ndr0-desbloqueoNetbooks` | `external/3ll34ndr0-desbloqueoNetbooks/` | Python/CGI | Theft Deterrent unlock web service — proxies to tdserver for unlock codes |
 | `fermuch-Admin-Igualdad` | `external/fermuch-Admin-Igualdad/` | PHP/CodeIgniter | Netbook admin panel — inventory/SQLite/unlock tracking |
 | `Hackfun-Rosario-script-codigo-conectar-igualdad` | `external/Hackfun-Rosario-script-codigo-conectar-igualdad/` | Node.js | HWID/SN parser — normalizes hardware ID and serial number formats |
+| `frenchiveruti-desbloqueonetbook` | `external/frenchiveruti-desbloqueonetbook/` | HTML/CSS | Static tdserver unlock form — HWID+BootTick → opens tdserver URL |
+| `Jotalea-TheftDeterrent` | `external/Jotalea-TheftDeterrent/` | Catalog | Theft Deterrent component installer repo (.exe + .deb packages + docs) |
+| `Njmcq-Intel-Classmate-Boot-Lock` | `external/Njmcq-Intel-Classmate-Boot-Lock/` | Docs | tdserver architecture docs for Australian classmate netbooks |
+| `numbpill3d-spi_flash_auto_unlocker` | `external/numbpill3d-spi_flash_auto_unlocker/` | Python 3 | CH341A SPI flash automation — clears AMITSESetup BIOS password |
 
 ### 3ll34ndr0-desbloqueoNetbooks — Deep Analysis
 ```
@@ -217,6 +225,76 @@ All three can coexist on the same device. Layer 1 blocks boot before anything el
 5. User enters code on lock screen → temporary unlock (1 boot) or permanent unlock
 6. **tcopp.bin**: Admin exports temporary unlock file → USB → netbook reads it at boot → 8-10 boots
 
+### frenchiveruti-desbloqueonetbook — Analysis
+- **Stack**: Single static HTML page (`index.html`, 53 lines), zero backend
+- **Format**: Pure HTML/CSS `<form>` — inputs for HWID (12 char) + Boot Tick (1 char)
+- **Behavior**: On submit, opens `tds.educacion.gob.ar/tdserver/student/student_login.jsp?hwid=<HWID>&bootTick=<BOOTTICK>` in a new window
+- **No unlock logic**: It's literally an <a> tag opener — relies entirely on tdserver being accessible on the school LAN
+- **Styling**: CSS-only (no JS framework), responsive table layout, single-file
+- **Use case**: Convenience form for tech admins who constantly need to generate unlock codes — bookmarks the 3-step tdserver flow into one click
+- **Notable**: The URL format reveals the tdserver endpoint parameters: `hwid=XXXXXXXXXXXX` and `bootTick=X` — confirms the simple query string protocol
+
+### Jotalea-TheftDeterrent — Analysis
+- **Purpose**: Distribution hub for Theft Deterrent software components — `.exe` installers + `.deb` packages + docs
+- **Components hosted on Google Drive/Mega** (not in-repo — repo is a catalog/instructions):
+  - **tdserver** (Windows Server 2008 R2+): `tdserver_setup_es_3.0.0.2.exe` — Spanish, Conectar Igualdad specific
+  - **Guardian** (Windows 7+): `Guardian_setup_es_1.0.0.26.exe` — Spanish
+  - **Daemon** (Huayra GNU/Linux): `tdad_huayra_1.4.0.0_i386.deb` + `tdad_3.0.2.0_i386.deb` (older)
+  - **Agent**: `agente_huayra_1.5.7.5_i386.deb` (Huayra) / `Agent_setup_es_1.6.2.24.exe` (Windows)
+  - **Client library**: `libtdc_3.0.7.0_i386.deb` (Huayra)
+- **Installation docs**: Step-by-step for Windows Server (IIS + MySQL) and Debian/Huayra (Apache + PostgreSQL)
+- **Key insight**: The Daemon communicates with tdserver via SOAP XML over HTTP — uses ports 8080 (SOAP) and 80 (HTTP) typically
+- **Architecture**: The Windows and Linux stacks are independent — a school can run tdserver on either OS, and netbooks with either OS can unlock against the same server
+- **Relevance**: Shows that tdserver is deployable off-the-shelf — useful if building a standalone unlock server
+
+### Njmcq-Intel-Classmate-Boot-Lock — Analysis
+- **Scope**: Documentation-only repo (1 file: `_config.yml` + 6 markdown docs in `docs/`)
+- **Hardware**: Intel Classmate PC (same Intel Learning Series stack as Conectar Igualdad)
+- **Key techniques documented**:
+  - **CTRL+INSERT+F11 bypass on older TDA**: While locked, press CTRL+INSERT+F11 simultaneously → bypasses the lock screen. If that fails, also set system clock to year 2000 before bypass (date-check bug in pre-2015 TDA)
+  - **tcopp.bin USB method**: Admin generates `.bin` file through tdserver admin panel → saves to FAT32 USB → inserts while locked → CTRL+INSERT reads the file → unlocks for 8-10 boots. Cert is hardware-tied (HWID)
+  - **tp_sdt_override.cfg**: Creating a file named `tp_sdt_override.cfg` on a FAT32 USB and inserting it at boot triggers bypass mode on some TDA versions
+  - **tdserver setup**: Step-by-step for Windows Server 2008 R2 (IIS 7 + MySQL 5.1) — the only documented working configuration
+- **Windows Server requirement**: The repo explicitly warns that tdserver WILL NOT install on Windows 7/10 — it requires Server 2008 R2 or 2012. This is because tdserver installs as a Windows Service and needs IIS with specific ISAPI filters
+- **IPv6 issue**: tdserver admin panel breaks if IPv6 is enabled on the server — must disable IPv6 on the tdserver host
+- **Relevance**: Documents all the practical pitfalls of running tdserver that the code-based repos miss
+
+### numbpill3d-spi_flash_auto_unlocker — Deep Analysis
+```
+spi_flash_auto_unlocker.py  # Main tool (549 lines)
+```
+- **Language**: Python 3 (stdlib-only except `flashrom` CLI dependency)
+- **Purpose**: Read SPI flash → detect and clear BIOS admin passwords by zeroing NVRAM variables — targets AMI Aptio AMITSESetup variable and Lenovo cE! backdoor
+- **Direct relevance to G14 SF20GM6**: Same AMI Aptio firmware stack, same `AMITSESetup` variable, same W25Q128FV SPI flash chip → this code can clear the BIOS admin password on our target hardware
+- **Architecture**:
+  ```
+  main() → detect_chip() → dump_flash() → read_uefi_variables() → zero_bios_password() → write_flash()
+  ```
+  - `detect_chip()`: Runs `flashrom --programmer <prog> --chip <chip>` to identify SPI flash geometry
+  - `dump_flash()`: `flashrom -r dump.bin` — reads entire flash to file
+  - `read_uefi_variables()`: Parses raw SPI dump for UEFI variable store structures:
+    1. Scans for known GUIDs (`AMITSESetup` = `DBB1F9A3-3F2C-4E0B-8D7C-7A6C6F8B3C4D`, `cE!` = Lenovo backdoor)
+    2. When GUID found, walks backward tracking `0x55AA` variable header markers
+    3. Validates variable state flags (`VAR_ADDED` = 0x3F, `VAR_DELETED` = 0x3D)
+    4. Extracts variable name (UTF-16LE) and data
+  - `zero_bios_password()`: Two strategies:
+    - **Zeroing**: Overwrites password data bytes with `\x00` — leaves variable intact but password field is cleared
+    - **Mark deleted**: Sets state flag to 0x3D (`VAR_DELETED` + `VAR_ADDED`) — OS skips the variable on next boot
+  - `write_flash()`: `flashrom -w patched.bin` — writes modified dump back
+- **UEFI variable parsing details**:
+  - Variable store header: `0x55AA` magic at 4KB-aligned offset
+  - State flags: byte at [0x04] — `0x3F` = active, `0x3D` = deleted
+  - Variable name: UTF-16LE null-terminated after header
+  - GUID: 16 bytes at fixed offset from header
+  - Data: immediately after name + padding, size from header field
+- **CLI**: `argparse` — `--programmer ch341a_spi --chip W25Q128FV` (or auto-detect)
+- **Dependencies**: `flashrom` binary (must be installed separately, in PATH)
+- **Quality**: Well-structured argparse CLI, informative error messages, cleanup on interrupt (SIGINT handler removes temp files), verbose option (`-v`) for debugging
+- **Limitation**: Only handles the first matching variable found — if there are duplicates (backup copies like G14's 7 Setup NVAR backups), it only clears the first. Would need modification for G14's multi-backup layout
+- **Relevance to bipos-jailbreak**: Together with our IFR patching, this creates a complete unlock pipeline:
+  1. CH341A → flashrom dump → auto_unlocker clears AMITSESetup → reflash → **Layer 2 unlocked**
+  2. Extract Setup PE32 → patch IFR → recompress → assemble_patched_firmware → reflash → **Layer 3 unlocked**
+
 ### Complementary Relationship
 - **bios-jailbreak** (technique F): Removes Layers 2+3 via direct firmware manipulation — works without network access to tdserver
 - **tdserver unlock** (technique A/B): Removes Layer 1 only — requires admin cooperation + LAN access
@@ -227,9 +305,5 @@ All three can coexist on the same device. Layer 1 blocks boot before anything el
 ### Related Projects (not cloned)
 | Repo | Description |
 |------|-------------|
-| `frenchiveruti/desbloqueonetbook` | HTML/CSS static web UI for tdserver — no backend, just HWID entry form |
-| `Jotalea/TheftDeterrent` | Download links for all Intel Theft Deterrent components + Huayra .deb packages |
-| `Njmcq/Intel-Classmate-Boot-Lock` | tdserver architecture docs for Australian classmate netbooks (same Intel Learning Series stack) |
 | `tdops-unlocker` (desbloqueo.sarmientoba.net) | Online unlock code generator v3.0.4 by EXO — web-based tdserver unlock calculator |
-| `numbpill3d/spi_flash_auto_unlocker` | CH341A SPI flash automation + TPM pinout references for G1–G9 |
   
